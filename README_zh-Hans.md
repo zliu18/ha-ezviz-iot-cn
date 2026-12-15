@@ -24,6 +24,8 @@ Home Assistant；设备事件可通过开放平台「消息推送」Webhook 直�
 
 [可选的摄像头总览模板](examples/camera-overview/README.md)支持逐路直播、拍照下载和可选的萤石设备控制。
 
+[HA 总览部署版](examples/camera-gallery/README.md)保存实际部署的卡片，支持逐路加载百分比和抓拍后端对接。
+
 ## 接入范围
 
 | 接入项 | 内容 |

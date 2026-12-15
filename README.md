@@ -26,6 +26,8 @@ arming, alarm sound, PTZ controls, still images, and device-native alarm events.
 
 [Optional camera overview dashboard](examples/camera-overview/README.md) with per-camera live playback, snapshot downloads, and optional EZVIZ controls.
 
+[HA deployment gallery](examples/camera-gallery/README.md) preserves the deployed card with per-camera loading percentages and snapshot-backend integration.
+
 ## Integration scope
 
 | Area | Connected content |

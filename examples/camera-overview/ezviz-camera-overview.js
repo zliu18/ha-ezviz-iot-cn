@@ -49,10 +49,11 @@ class EzvizCameraOverview extends HTMLElement {
         .stream { position: relative; aspect-ratio: 16 / 9; background: var(--secondary-background-color); }
         .stream-loading { position: absolute; inset: 0; z-index: 1; display: grid; place-content: center;
           justify-items: center; gap: 10px; pointer-events: none; color: white; background: rgba(0,0,0,0.65); }
-        .stream-spinner { width: 22px; height: 22px; border: 2px solid rgba(255,255,255,0.35);
-          border-top-color: white; border-radius: 50%; animation: stream-spin 0.85s linear infinite; }
-        @keyframes stream-spin { to { transform: rotate(360deg); } }
-        @media (prefers-reduced-motion: reduce) { .stream-spinner { animation: none; } }
+        .stream-progress { box-sizing: border-box; width: 52px; height: 52px; border-radius: 50%; padding: 3px;
+          background: conic-gradient(var(--primary-color, #45b6aa) var(--stream-progress, 0%), rgba(255,255,255,0.2) 0); }
+        .stream-percent { display: grid; place-items: center; width: 100%; height: 100%;
+          border-radius: 50%; background: #17232d; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+        .stream-phase { font-size: 13px; }
         .image { display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; position: relative;
           border: 0; padding: 0; background: var(--secondary-background-color); color: var(--secondary-text-color);
           cursor: pointer; font: inherit; overflow: hidden; }
@@ -137,7 +138,9 @@ class EzvizCameraOverview extends HTMLElement {
           <span><ha-icon icon="mdi:cctv"></ha-icon><em>正在获取预览</em></span>
         </button><div class="stream" hidden>
           <div class="stream-loading" role="status" hidden>
-            <span class="stream-spinner" aria-hidden="true"></span><span>正在连接直播…</span>
+            <div class="stream-progress" role="progressbar" aria-label="直播加载进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+              <span class="stream-percent" aria-hidden="true">0%</span>
+            </div><span class="stream-phase">正在连接直播…</span>
           </div>
         </div>
         <div class="tile-actions">
@@ -181,6 +184,8 @@ class EzvizCameraOverview extends HTMLElement {
         image: article.querySelector("img"), placeholder: article.querySelector(".image span"),
         message: article.querySelector("em"), stream: article.querySelector(".stream"),
         loading: article.querySelector(".stream-loading"),
+        progress: article.querySelector(".stream-progress"), percent: article.querySelector(".stream-percent"),
+        phase: article.querySelector(".stream-phase"),
         status: article.querySelector(".capture-status"), liveMeta: article.querySelector(".live-meta"),
         nightMode: article.querySelector(".night-mode") }
       article.querySelector(".media").addEventListener("click", event => {
@@ -716,6 +721,49 @@ class EzvizCameraOverview extends HTMLElement {
     return tile.capturedAudio?.getAudioTracks().find(track => track.readyState === "live")
   }
 
+  updateLoadingProgress(tile, elapsed, video) {
+    if (tile.playbackReadyAt != null) {
+      tile.loading.hidden = performance.now() - tile.playbackReadyAt >= 250
+      return
+    }
+    if (this.hasVideoFrame(video) && !video.paused) {
+      tile.loadProgress = 100
+      tile.playbackReadyAt = performance.now()
+      tile.percent.textContent = "100%"
+      tile.progress.style.setProperty("--stream-progress", "100%")
+      tile.progress.setAttribute("aria-valuenow", "100")
+      tile.phase.textContent = "直播已就绪"
+      return
+    }
+    let base = 8
+    let ceiling = 34
+    let phase = "正在连接摄像头…"
+    if (tile.player) {
+      base = 35
+      ceiling = 59
+      phase = "正在建立视频连接…"
+    }
+    if (video) {
+      base = 60
+      ceiling = 79
+      phase = "正在接收视频…"
+    }
+    if (video?.readyState >= HTMLMediaElement.HAVE_METADATA) {
+      base = 80
+      ceiling = 95
+      phase = "正在缓冲画面…"
+    }
+    // Intermediate percentages estimate progress within observed connection stages.
+    const estimate = base + Math.floor((ceiling - base) * (1 - Math.exp(-elapsed / 5000)))
+    tile.loadProgress = Math.max(tile.loadProgress, estimate)
+    tile.percent.textContent = `${tile.loadProgress}%`
+    tile.progress.style.setProperty("--stream-progress", `${tile.loadProgress}%`)
+    tile.progress.setAttribute("aria-valuenow", String(tile.loadProgress))
+    if (this.hasVideoFrame(video) && video.paused) phase = "画面已就绪，点击播放"
+    else if (elapsed >= 15_000) phase = "连接较慢，仍在等待画面…"
+    tile.phase.textContent = phase
+  }
+
   monitorTile(tile, token) {
     const started = performance.now()
     const check = () => {
@@ -724,13 +772,13 @@ class EzvizCameraOverview extends HTMLElement {
       const videoChanged = tile.video !== video
       if (videoChanged) this.clearCapturedAudio(tile)
       tile.video = video
-      if (video) {
-        video.muted = !tile.soundOn
-        if (video.videoWidth && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
-          tile.loading.hidden = true
-        }
+      if (video?.error) {
+        this.setTileLive(tile, false, false)
+        this.showFeedback(tile, "视频连接失败，请重新播放", 8000)
+        return
       }
-      if (performance.now() - started >= 15_000) tile.loading.hidden = true
+      if (video) video.muted = !tile.soundOn
+      this.updateLoadingProgress(tile, performance.now() - started, video)
       const track = this.audioTrack(tile, video)
       if ((track ?? null) !== (tile.audioMonitor?.track ?? null)) {
         tile.audioMonitor?.source.disconnect()
@@ -797,6 +845,8 @@ class EzvizCameraOverview extends HTMLElement {
       return
     }
     const token = tile.liveToken = Symbol()
+    tile.loadProgress = 0
+    tile.playbackReadyAt = null
     tile.button.hidden = true
     tile.stream.hidden = false
     tile.loading.hidden = false
